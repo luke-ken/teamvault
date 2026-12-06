@@ -2,6 +2,22 @@
 
 Newest on top. Format: `YYYY-MM-DD – sprint/session – done / next`.
 
+- 2026-12-06 – S3·S5 – SPA auth, plan `docs/plans/spa-auth-plan.md`. The
+  session is a module outside React (`src/auth/session.ts`): status `loading`,
+  `authenticated`, `anonymous` or `unreachable`, the access token in a variable, and one
+  refresh function whose promise all callers share, because a refresh token works once.
+  Components read it through `useSyncExternalStore`. The client got two middlewares: one
+  sets the bearer and answers a 401 with a refresh and one retry of a cloned request, one
+  turns a proxy's body-less error into a problem, so every error has one shape. Routes with
+  React Router: two guards render nothing, the retry page, a redirect or the page, all from
+  the session status, and the address the user asked for survives the login. Forms with
+  React Hook Form and zod; `validation-failed` lands on the fields, other problems show
+  their `detail`. Tests moved to MSW and render the whole app at an address. 47 frontend
+  tests. Found on the way: TypeScript `strict` was off under the 5.9 pin (now on), and the
+  contract documented logout as 200 where the controller answers 204 (fixed, pinned by a
+  test, 84 backend tests). Checked by hand: 401 then refresh then retry with a 30 s token,
+  one refresh per reload under StrictMode, the silent refresh after a cross-site link.
+  **Next:** Session 6: a Web Lock around the refresh and a BroadcastChannel for two tabs.
 - 2026-11-22 – S3·S3 (theory) – TanStack Query and a Tailwind primer, one commit. The ping
   now runs through `useQuery` (`src/features/ping/queries.ts`); the hand-written effect and
   its `ignore` flag are gone, and StrictMode's double mount is one request because both

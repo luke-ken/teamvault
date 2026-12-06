@@ -21,6 +21,21 @@ Details body (a proxy's 502) into a problem without a `type`, so `if (error) thr
 for every call. The field wrapper is an own `TextField` of 30 lines, not the CLI's `field`.
 When the login after a successful registration fails, the user is sent to the login page.
 
+**Done 2026-12-06**, all five steps. The checks by hand, in Chrome against the `dev` profile:
+
+- Token lifetime 30 s: after the wait, a refetch on window focus shows `me` 401, `refresh`
+  200, `me` 200, and the screen does not change.
+- Reload under StrictMode: one `refresh` call.
+- Opened through a link on another site: the document request carries no cookie, the
+  `refresh` after it does, and the home page shows. `SameSite=Strict` does not break the
+  silent refresh.
+- `refresh_token` in the Application tab: `HttpOnly`, `SameSite=Strict`, path `/api/auth`.
+- Backend stopped: the proxy answers 502 without a body, and the form shows the problem that
+  `problemMiddleware` builds from it.
+- Found by these checks: logout answers 204, while the contract said 200. springdoc cannot
+  read a status set inside a `ResponseEntity`; the method now carries `@ResponseStatus`, and
+  a test pins the documented status.
+
 ## Inventory
 
 - API (`docs/openapi.yaml`), all four auth operations declare `security: []`:
@@ -31,7 +46,7 @@ When the login after a successful registration fails, the user is sent to the lo
     registration is not a login. 400 `validation-failed` with `errors[]`, 409 `already-exists`.
   - `POST /api/auth/refresh`: cookie in, 200 `TokenResponse` and the successor cookie. 401
     `invalid-refresh-token`, one body for every reason.
-  - `POST /api/auth/logout`: 200, revokes the family, clears the cookie.
+  - `POST /api/auth/logout`: 204, revokes the family, clears the cookie.
   - `GET /api/me`: `UserResponse`, needs the bearer.
 - Cookie: `HttpOnly; SameSite=Strict; Path=/api/auth`, `Secure` off under the `dev` profile
   only. The page never sees it; the browser attaches it to the two calls under that path.
