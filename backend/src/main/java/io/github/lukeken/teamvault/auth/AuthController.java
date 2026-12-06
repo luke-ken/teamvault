@@ -60,6 +60,7 @@ public class AuthController {
 
 	/** Revokes the family and clears the cookie. Idempotent: no cookie is still a 204. */
 	@PostMapping("/logout")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public ResponseEntity<Void> logout(@CookieValue(name = RefreshCookie.NAME, required = false) String refreshToken) {
 		authService.logout(refreshToken);
 		return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, refreshCookie.clear().toString()).build();

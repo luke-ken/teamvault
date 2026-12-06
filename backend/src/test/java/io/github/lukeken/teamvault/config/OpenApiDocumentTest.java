@@ -85,6 +85,16 @@ public class OpenApiDocumentTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void successStatus_isTheOneTheControllerAnswers() throws Exception {
+		// springdoc cannot read a status that is set inside a ResponseEntity. The
+		// annotation on the method says it; without it the document claims 200.
+		mvc.perform(get("/v3/api-docs"))
+			.andExpect(jsonPath("$.paths['/api/auth/logout'].post.responses['204']").exists())
+			.andExpect(jsonPath("$.paths['/api/auth/logout'].post.responses['200']").doesNotExist())
+			.andExpect(jsonPath("$.paths['/api/auth/register'].post.responses['201']").exists());
+	}
+
+	@Test
 	void swaggerUi_isOffOutsideDev() throws Exception {
 		// Disabled UI: nothing is mapped, so the advice answers a 404 problem, not a 401.
 		mvc.perform(get("/swagger-ui.html"))

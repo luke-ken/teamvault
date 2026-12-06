@@ -44,8 +44,8 @@ paths:
         schema:
           type: string
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
         default:
           content:
             application/problem+json:
