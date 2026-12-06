@@ -15,6 +15,11 @@ the cache rule of fork 6 is one function, `clearCacheWithoutSession`, shared by 
 and the test helper. Found on the way: `strict` was off in both tsconfig files (the
 template relies on the TypeScript 6 default, this project pins 5.9), noticed through a
 missing null check on the router's location state. It is on now; the code needed no change.
+Step 4 as built: one addition to the forks, a
+second client middleware (`problemMiddleware`) that turns an error answer without a Problem
+Details body (a proxy's 502) into a problem without a `type`, so `if (error) throw` holds
+for every call. The field wrapper is an own `TextField` of 30 lines, not the CLI's `field`.
+When the login after a successful registration fails, the user is sent to the login page.
 
 ## Inventory
 
