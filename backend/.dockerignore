@@ -1,0 +1,7 @@
+# Allow list: the build sees only what it needs, so .env, target/ and data/ can never
+# end up in an image layer.
+*
+!mvnw
+!.mvn
+!pom.xml
+!src
