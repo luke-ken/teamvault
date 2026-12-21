@@ -5,6 +5,7 @@ import io.github.lukeken.teamvault.AbstractIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroups;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
@@ -29,6 +30,9 @@ public class AuthApiIntegrationTest extends AbstractIntegrationTest {
 	// The production decoder, so a wrong key or issuer fails here and not only live.
 	@Autowired
 	JwtDecoder jwtDecoder;
+
+	@Autowired
+	HealthEndpointGroups healthGroups;
 
 	@Test
 	void register_thenLogin_tokenCarriesUserIdAsSubject() throws Exception {
@@ -127,6 +131,14 @@ public class AuthApiIntegrationTest extends AbstractIntegrationTest {
 		mvc.perform(get("/actuator/health/readiness"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.status", is("UP")));
+	}
+
+	@Test
+	void readiness_includesTheDatabase() {
+		// The probe only says UP or DOWN, so the membership is read from the group.
+		// With Boot's default, a lost database would leave readiness UP.
+		assertThat(healthGroups.get("readiness").isMember("db")).isTrue();
+		assertThat(healthGroups.get("liveness").isMember("db")).isFalse();
 	}
 
 	@Test

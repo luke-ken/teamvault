@@ -61,6 +61,14 @@ management:
       # the same pair the compose healthcheck will use.
       probes:
         enabled: true
+      # Boot's readiness group holds readinessState only. With the database in it, a lost
+      # connection turns the probe DOWN and the container unhealthy: without a database
+      # this app can answer nothing.
+      group:
+        readiness:
+          include:
+            - readinessState
+            - db
       # Outsiders see UP or DOWN, never which component failed.
       show-details: never
 
