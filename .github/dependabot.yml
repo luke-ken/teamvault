@@ -1,4 +1,5 @@
-# Weekly dependency PRs for the backend and for the workflow actions once CI exists.
+# Weekly dependency PRs for the backend and the image tags, and for the workflow actions
+# once CI exists.
 # Only version updates: security advisories arrive through GitHub's alerts regardless.
 version: 2
 updates:
@@ -16,3 +17,28 @@ updates:
         update-types:
           - minor
           - patch
+
+  # Base images of the two Dockerfiles, and the Postgres tag in compose.yaml below.
+  # No major versions from a bot: a new Java or Node major is decided in pom.xml and
+  # package.json first, and a new Postgres major needs a dump and a restore.
+  - package-ecosystem: docker
+    directories:
+      - /backend
+      - /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
