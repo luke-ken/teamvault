@@ -9,7 +9,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -84,6 +86,35 @@ public class ApiExceptionHandlerTest {
 			.andExpect(jsonPath("$.errors[1].message", is("must not be blank")));
 	}
 
+	@Test
+	void databaseUnreachable_503_aboutBlank_noInternals() throws Exception {
+		mvc.perform(get("/boom/database"))
+			.andExpect(status().isServiceUnavailable())
+			.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+			.andExpect(jsonPath("$.type").doesNotExist())
+			.andExpect(jsonPath("$.title", is("Service Unavailable")))
+			.andExpect(jsonPath("$.detail", is("The service is temporarily unavailable. Try again shortly.")))
+			.andExpect(content().string(not(containsString("5432"))));
+	}
+
+	// Spring wraps a failed user lookup in an AuthenticationException. It must not read
+	// as a wrong password.
+	@Test
+	void loginDuringDatabaseOutage_503_notBadCredentials() throws Exception {
+		mvc.perform(get("/boom/login/database"))
+			.andExpect(status().isServiceUnavailable())
+			.andExpect(jsonPath("$.type").doesNotExist())
+			.andExpect(jsonPath("$.detail", is("The service is temporarily unavailable. Try again shortly.")));
+	}
+
+	@Test
+	void loginCheckBrokenForAnotherReason_500_notBadCredentials() throws Exception {
+		mvc.perform(get("/boom/login/bug"))
+			.andExpect(status().isInternalServerError())
+			.andExpect(jsonPath("$.type").doesNotExist())
+			.andExpect(jsonPath("$.detail", is("Unexpected error")));
+	}
+
 	record Form(@NotBlank String name, @NotNull Integer age) {
 	}
 
@@ -103,6 +134,22 @@ public class ApiExceptionHandlerTest {
 		@GetMapping("/boom/missing")
 		void missing() {
 			throw new NotFoundException("Widget not found");
+		}
+
+		@GetMapping("/boom/database")
+		void database() {
+			throw new CannotCreateTransactionException("Could not open a connection to db:5432");
+		}
+
+		@GetMapping("/boom/login/database")
+		void loginDatabase() {
+			throw new InternalAuthenticationServiceException("lookup failed",
+					new CannotCreateTransactionException("Could not open a connection to db:5432"));
+		}
+
+		@GetMapping("/boom/login/bug")
+		void loginBug() {
+			throw new InternalAuthenticationServiceException("UserDetailsService returned null");
 		}
 
 		@PostMapping("/boom/validate")

@@ -78,3 +78,7 @@ no filename, or a filename longer than 255 characters. The `detail` names the ru
 Unknown route (404), wrong HTTP method (405), unsupported or unacceptable media type (415, 406)
 and the generic 500 carry no `type` member, which RFC 9457 reads as `about:blank`. The status
 and the request id are all a client needs there, and the 500 never carries internal detail.
+
+The same holds for 503: the database is not reachable. Nothing is wrong with the request, and
+the same request works again later. A login during an outage answers 503 too, never
+`bad-credentials`: no password was compared.

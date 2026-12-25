@@ -3,6 +3,7 @@ package io.github.lukeken.teamvault.common;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -11,8 +12,10 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -125,6 +128,31 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(AuthenticationException.class)
 	ProblemDetail badCredentials(AuthenticationException e) {
 		return Problems.of(ProblemType.BAD_CREDENTIALS, "Invalid email or password");
+	}
+
+	// The login could not be checked at all: the user lookup failed before a password
+	// was compared. Spring wraps that failure in an AuthenticationException, so without
+	// this handler a database outage reads "Invalid email or password".
+	@ExceptionHandler(InternalAuthenticationServiceException.class)
+	ProblemDetail loginNotChecked(InternalAuthenticationServiceException e) {
+		return isDatabaseUnreachable(e.getCause()) ? databaseUnreachable((Exception) e.getCause()) : unexpected(e);
+	}
+
+	// --- the database is not reachable ---
+
+	// Measured with Postgres stopped: a transaction cannot open, or a query outside one
+	// gets no connection. 503 and not 500: nothing is wrong with the request, and the
+	// same request works again later. No type, as for the 500.
+	@ExceptionHandler({ CannotCreateTransactionException.class, DataAccessResourceFailureException.class })
+	ProblemDetail databaseUnreachable(Exception e) {
+		// One line without the stack trace: in an outage every request ends here.
+		log.error("Database not reachable: {}", e.toString());
+		return Problems.decorate(ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+				"The service is temporarily unavailable. Try again shortly."));
+	}
+
+	private static boolean isDatabaseUnreachable(Throwable e) {
+		return e instanceof CannotCreateTransactionException || e instanceof DataAccessResourceFailureException;
 	}
 
 	// Catch-all: log the details server-side, never leak internals to the client (OWASP).
