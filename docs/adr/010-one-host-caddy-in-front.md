@@ -1,7 +1,7 @@
 # ADR-010: One host, Caddy in front of the SPA and the API
 
 - **Date:** 2026-12-19
-- **Status:** proposed
+- **Status:** accepted (2026-12-23)
 
 ## Context
 This decision is about the front door: which process answers the browser. It is not about

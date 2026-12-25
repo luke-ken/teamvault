@@ -30,7 +30,7 @@ cheap to run, not what makes them possible.
 | Configuration from the environment only | built | `.env` is a local convenience, optional on purpose |
 | Fail-fast boot on a missing or short signing secret | built | `JwtProperties`, verified: boot dies naming the variable |
 | No demo secret default in any compose file | built (rule) | Reproducibility is one `openssl` line in the README, not a known key in the repo |
-| Health endpoint with liveness and readiness probes | built | Actuator, health only, details hidden from the outside, verified: `env` is 404 |
+| Health endpoint with liveness and readiness probes | built | Actuator, health only, details hidden from the outside, verified: `env` is 404. Readiness includes the database and liveness does not: a database outage marks the container unhealthy and restarts nothing |
 | Graceful shutdown | built | Spring Boot default since 3.4: in-flight requests finish before the process exits |
 | Separate management port, not published | sprint 4 | Together with metrics |
 
@@ -44,14 +44,16 @@ cheap to run, not what makes them possible.
 | Same 401 body and timing for unknown email and wrong password | built | No account enumeration through login |
 | Clean JSON errors, no stack traces | built | OWASP; catch-all logs server-side |
 | Registration input rules, validation errors as 400 with field list | built | Password 8 to 72 (bcrypt limit), email lower-cased on write and lookup |
-| Dependency update automation | built | Dependabot for Maven, weekly, grouped; the github-actions entry joins with the first workflow in Sprint 3. Dependabot sees direct dependencies only: a transitive advisory (Jackson, CVE-2026-110879) is patched by overriding the parent's BOM property until the next Boot release carries the fix |
+| Dependency update automation | built | Dependabot for Maven (grouped) and for the pinned image tags in the two Dockerfiles and the compose file (no major versions), weekly; the github-actions entry joins with the first workflow in Sprint 3. Dependabot sees direct dependencies only: a transitive advisory (Jackson, CVE-2026-110879) is patched by overriding the parent's BOM property until the next Boot release carries the fix |
 | OWASP Top 10:2025 walked against the code | built | Ten findings, six closed in tests and code: the upload limit tripped through a real server, Spring Security's default headers pinned, a hostile filename stored verbatim with the blob under its UUID, filename capped at 255, WARN on failed login and denied access, the generic `IllegalArgumentException` handler removed. Four named on this ladder |
 | Failed logins and denied access leave a WARN line | built | Masked email on login failures, caller UUID on 403s, request id on both; a test asserts the raw email never reaches the log |
 | Breached-password check at registration | named | Range query against the Pwned Passwords API (k-anonymity, five hash characters sent); the first outbound call the project would have, so it waits for the client timeout row |
 | Refresh token rotation in an httpOnly cookie, reuse detection | built | ADR-007 (fires ADR-004 revisit trigger 1): opaque token hashed in `refresh_token`, one use per token, a replayed token revokes its family, 14 days idle and 30 days per login, cookie `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`. The frontend half is built: access token in memory only, one shared refresh on load and on a 401 with a single retry, checked by hand under StrictMode and with a 30 second token (`docs/plans/spa-auth-plan.md`). Open until the next session: two tabs refreshing in the same instant |
 | Expired refresh rows swept nightly | built | `@Scheduled` cron at 03:00 UTC, one bulk JPQL delete by `expires_at`; in-process, no catch-up on a missed night, harmless if two instances run it |
 | Swagger UI off outside the dev profile | built | ADR-006: `/v3/api-docs` public in every profile, the UI only under `dev`, both positions tested |
-| Security headers and TLS termination at the proxy | sprint 3 | nginx in front; TLS at the ingress, never in the container |
+| Security headers on the page | built | Caddy sets `nosniff`, `Referrer-Policy` and a Content-Security-Policy without `unsafe-inline` on the document; API answers keep Spring Security's headers (ADR-010) |
+| Only `/api` reachable from outside | built | The backend publishes no port, Caddy proxies `/api/*` and nothing else; checked from outside: `/actuator/health` and `/v3/api-docs` answer the page (ADR-010) |
+| TLS termination at the proxy, HSTS | sprint 3 | Caddy gets and renews the certificate once it is given a domain; the same image serves plain HTTP locally |
 | Container image scanning in CI | sprint 3 | Trivy on the two images |
 | Rate limiting on login and registration | sprint 4 | Redis-backed; bcrypt cost is also the denial-of-service lever |
 | Instant logout, token denylist | sprint 4 | ADR-004 revisit trigger 3; logout today revokes the refresh family (ADR-007), the access token in flight lives out its minutes |
@@ -88,16 +90,16 @@ cheap to run, not what makes them possible.
 
 | Item | Status | Note |
 |---|---|---|
-| Backend starts only after the database is healthy | sprint 3 | Compose healthcheck chain |
-| Frontend proxy starts only after the backend is healthy | sprint 3 | Needs the health endpoint from Sprint 1 |
+| Backend starts only after the database is healthy | built | `depends_on` with `service_healthy`, Postgres checked by `pg_isready` |
+| Frontend proxy starts only after the backend is healthy | built | The backend image carries the health check on the readiness probe |
 | Timeouts and a circuit breaker on outbound calls | named | No outbound dependency beyond the database until the object store arrives; then client timeouts |
-| 503 with a retry hint when a dependency is down | named | Today a dependency failure is a 500 |
+| 503 when the database is not reachable | built | Found by stopping Postgres under the stack: a login read as bad credentials, everything else as the generic 500, each after 30 seconds. Now 503 after five seconds (Hikari's connection timeout). No `Retry-After` header. One edge stays: a request on a pooled connection that died in the last half second answers the generic 500 |
 
 ## Observability
 
 | Item | Status | Note |
 |---|---|---|
-| Health reflects the database | built | Actuator does this without code |
+| Health reflects the database | built | `/actuator/health` does this without code. The readiness probe did not: Boot's readiness group holds `readinessState` only, so the group now includes `db`, pinned by a test |
 | Structured JSON logs with request id | sprint 4 | |
 | Metrics for Prometheus on the management port | sprint 4 | Latency per endpoint, JVM, connection pool |
 | Activity feed as the audit trail per company | sprint 4 | Event-driven, the product feature that doubles as compliance |
@@ -106,8 +108,9 @@ cheap to run, not what makes them possible.
 
 | Item | Status | Note |
 |---|---|---|
-| Multi-stage images, non-root, no privileged port inside the container | sprint 3 | JRE-only runtime, unprivileged nginx |
-| Compose stack with one command | sprint 3 | Secret exported first, never defaulted |
+| Multi-stage images, backend as non-root | built | Backend: JDK and the Maven wrapper to build, JRE to run, dependency layer before the source, the jar split into Boot's four layers, uid 10001, about 600 MB of which the JRE base is 480. Web: Node to build, Caddy to run, about 90 MB. `.dockerignore` as an allow list in both |
+| Caddy as non-root, no privileged port inside the container | sprint 3 | Today the Caddy image runs as root and listens on port 80 inside its container. With the deploy: a user in the web image, a high port inside, and the certificate volume owned by that user |
+| Compose stack with one command | built | `docker compose up --build`: Postgres, backend, web. Secrets from a gitignored `.env`, a missing one stops the command and names the variable. Checked: data survives `down` and `up`, the port is bound to the local machine, register, login, reload and logout by hand in Chrome, Firefox and Edge (Safari needs the cookie switch in `.env`, because it drops a `Secure` cookie on plain `http://localhost`) |
 | CI: lint, test with Testcontainers, build images | sprint 3 | GitHub Actions |
 | Maven wrapper distribution pinned by checksum | named | `distributionSha256Sum` in the wrapper properties; the one supply chain gap the OWASP walk found |
 | Demo cost controls | sprint 3 | Seed logins shown on the login page, nightly reset to the seed, a small demo quota, rate limit on registration, a budget alarm; no invite code, a reviewer gives the demo two minutes |

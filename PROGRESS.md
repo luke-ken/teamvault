@@ -2,6 +2,26 @@
 
 Newest on top. Format: `YYYY-MM-DD – sprint/session – done / next`.
 
+- 2026-12-23 – S3·S11 – Images and the compose stack, plan
+  `docs/plans/containers-plan.md`, ADR-010 accepted. `docker compose up --build` starts
+  Postgres, the backend and `web`, in that order by health. Backend image: JDK and the
+  wrapper to build, JRE to run, the dependency layer before the source, the jar in Boot's
+  four layers, uid 10001, health check on readiness. Web image: Node to build, Caddy to
+  run; Caddy is the one door for the browser, proxies `/api/*` and nothing else, answers
+  client-side routes with `index.html`, caches hashed assets for a year and the document
+  never, and sets a Content-Security-Policy without `unsafe-inline`. Every draft was built
+  and measured outside the tree before it was typed. Found that way: the readiness probe
+  did not see the database (Boot's group holds `readinessState` only; now it includes
+  `db`, with a test); a login during a database outage answered 401 bad credentials after
+  30 seconds, everything else the generic 500 (now 503 after five seconds, three slice
+  tests); a missing file under `/assets/` would have been answered with the document and
+  cached for a year (the cache header is bound to existing files); zod probes
+  `Function("")` at startup and the policy refuses it (parsing works, one console message,
+  open). The `Secure` cookie on plain `http://localhost`: Chrome, Firefox and Edge keep
+  it, Safari drops it, so `.env` has a switch for Safari with the default `true`. 88
+  backend tests. Dependabot watches the image tags. **Next:** the pipeline (format, lint,
+  test, build, images to the registry), then the deploy plan, which has to answer the dev
+  seed on a public host and open registration with 25 MB uploads.
 - 2026-12-06 – S3·S5 – SPA auth, plan `docs/plans/spa-auth-plan.md`. The
   session is a module outside React (`src/auth/session.ts`): status `loading`,
   `authenticated`, `anonymous` or `unreachable`, the access token in a variable, and one

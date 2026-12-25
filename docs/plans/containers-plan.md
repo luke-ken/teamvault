@@ -7,7 +7,13 @@ in `../adr/010-one-host-caddy-in-front.md`; this file is the build order. Method
 other plans: inventory, forks settled before the first line, bottom-up, a check with each
 step.
 
-**Status:** accepted 2026-12-19. No code yet.
+**Status:** complete 2026-12-23. Steps 1 to 4 committed 2026-12-21 to 2026-12-23, ADR-010
+accepted. As built, against the forks below: the readiness group includes the database (own
+commit before step 4); the port is published on `127.0.0.1` only (fork 3); the cookie switch
+of fork 10 is in, because Safari drops the cookie; a database outage answers 503 after five
+seconds (two commits after step 4). The measurements are in the three "Found by" sections.
+Still open: `z.config({ jitless: true })` against the console message of the zod probe, and
+the list under "Open for the deploy plan".
 
 ## Inventory
 
@@ -76,7 +82,7 @@ step.
    misses some plugin dependencies, so the package step is not run offline: it downloads
    the rest, and the layer still saves most of the time.
 6. **Build with the wrapper** in a JDK 21 image, so the Maven version is the one pinned in
-   the repo. The wrapper needs `curl` or `wget` in that image: checked in step 1.
+   the repo. The wrapper needs `curl` or `wget` in that image: checked in step 2.
 7. **Runtime image:** JRE 21, the layered jar extracted into four layers (dependencies,
    loader, snapshot dependencies, application), so a code change replaces the last and
    smallest layer only. A user with a fixed id, no root. The blob store moves to
@@ -92,7 +98,7 @@ step.
    clear line.
 10. **The `Secure` cookie on plain `http://localhost`.** Expectation: Chrome and Firefox
     treat `localhost` as trustworthy and keep the cookie, Safari does not. Checked by hand
-    in step 3 and written down. If it fails in the browser used for the check, the compose
+    in step 4 and written down. If it fails in the browser used for the check, the compose
     file gets `TEAMVAULT_JWT_REFRESH_COOKIE_SECURE` with the default `true` and the local
     `.env` sets it to `false`. The image stays the same either way.
 11. **The Caddyfile takes its address from the environment:** `{$SITE_ADDRESS::80}`. Locally
@@ -105,7 +111,7 @@ step.
 13. **Security headers on the document come from Caddy**, since the backend only sets them
     on API answers: `X-Content-Type-Options`, `Referrer-Policy`, a `Content-Security-Policy`
     with `default-src 'self'` and `frame-ancestors 'none'`. The policy is tightened against
-    the running page in step 2 (Radix sets inline styles), and the as-built notes record
+    the running page in step 3 (Radix sets inline styles), and the as-built notes record
     what had to be allowed. HSTS belongs to the deploy, where there is TLS.
 14. **Postgres 18, the same major as the dev file and the tests.** A named volume, a
     `pg_isready` healthcheck, the password from `.env`. The backend waits for a healthy
@@ -130,7 +136,7 @@ One story per commit. Each step ends green before the next begins.
      first.
    - Check: the packaged jar holds neither devtools nor `spring-boot-docker-compose`.
    - Check: `id` inside the container is not 0.
-3. **Web image.** `frontend/Dockerfile`, `frontend/.dockerignore` (`node_modules`, `dist`),
+3. **Web image.** `frontend/Dockerfile`, `frontend/.dockerignore` as an allow list,
    `frontend/Caddyfile`.
    - Check, with the container alone: `/login` answers 200 with the document, a file under
      `/assets/` carries the long cache header, the document carries `no-cache` and the
@@ -170,6 +176,76 @@ Postgres.
   three second timeout counts that as a failure.
 - Size: about 600 MB, of which the Ubuntu based JRE image is 480 MB. An Alpine based JRE
   would be smaller and has no `curl`. Not changed here.
+
+## Found by the draft build of the web image (2026-12-21)
+
+The draft of step 3 was built from a copy outside the tree and run alone, without a
+backend.
+
+- Routes: `/login` answers the document, `/api/ping` answers 502, `/actuator/health` and
+  `/v3/api-docs` answer the document and never reach a backend.
+- Cache: a file under `/assets/` carries one year and `immutable`. A missing file under
+  `/assets/` is a plain 404 without a cache header: the long header is bound to a `file`
+  matcher, so an old file name after a new build is not answered with the document and
+  cached for a year. Everything else carries `no-cache`.
+- The policy of fork 13 holds as written, without `unsafe-inline`: the login and register
+  pages load in headless Chrome with styles and fonts and without a style violation. The
+  pages behind the login are checked by hand in step 4.
+- **One console message: zod probes `Function("")`** to find out whether it may compile its
+  parsers. The policy refuses it, zod catches that and parses without compiling, and the
+  form works. The policy is not loosened for it. Open: `z.config({ jitless: true })` at
+  startup skips the probe and keeps the console clean.
+- The security headers sit in the file handler only, so API answers keep the headers the
+  backend sets and get none twice.
+- No `HEALTHCHECK` in the web image: with a domain as the site address, a request to
+  `localhost` inside the container is redirected to HTTPS and fails on the certificate.
+- Size: about 90 MB.
+
+## Found by the draft run of the stack (2026-12-22)
+
+The draft of step 4 was run from a clean clone outside the tree, with the committed
+Dockerfiles.
+
+- `docker compose up --build --wait`: all three services up, Postgres and the backend
+  healthy, `web` started after them. Without a `.env` the command stops before anything
+  starts and names the missing variable.
+- Through `localhost:8081`: register 201, login 200, a company, an upload and the download
+  of the same file. `/actuator/health` and `/v3/api-docs` answer the document.
+- **Fork 10 answered:** the cookie arrives with `Secure; HttpOnly; SameSite=Strict;
+  Path=/api/auth`. Chrome 159 stores it on plain `http://localhost` and sends it back, and
+  a reload lands on the signed-in page. Firefox and Edge behave the same. Safari drops it: a
+  reload or a new tab shows the login page (all three checked by hand in the real stack).
+  The fallback of
+  fork 10 is therefore in: the compose file passes `TEAMVAULT_JWT_REFRESH_COOKIE_SECURE`
+  with the default `true`, and `.env.example` names `false` as the choice for Safari only.
+  Measured: with `false` the cookie comes without `Secure`, without the variable it keeps
+  it.
+- Volumes: after `down` and `up` the user, the company and the file are still there, the
+  blob is owned by uid 10001. After `down -v` the registered user is gone and the seed
+  accounts are back.
+- Postgres stopped: the backend turns unhealthy within about ten seconds and healthy again
+  about fifteen seconds after Postgres returns. The page is still served.
+- **A login during the outage answers 401 `bad-credentials` after 30 seconds.** The
+  authentication provider wraps the database failure in an `AuthenticationException`, and
+  the advice maps every `AuthenticationException` to bad credentials. The user reads
+  "Invalid email or password" for a problem that is not theirs. The other endpoints
+  answered the generic 500 after the same 30 seconds.
+- **Fixed in two commits of their own (2026-12-23).** The advice answers 503 without a
+  type when a transaction cannot open or a query gets no connection, and a login whose
+  user lookup failed for that reason answers the same 503. Hikari waits five seconds for a
+  connection, not thirty. Measured on the rebuilt draft with Postgres stopped: login,
+  `/api/me` and refresh answer 503 after five seconds, `/api/ping` still answers 200, a
+  wrong password while healthy is still 401. One edge stays: a request that picks a pooled
+  connection in the half second after Postgres died fails on the query itself and answers
+  the generic 500, once per such connection. And the WARN line "Login failed" is still
+  written for a login during an outage, next to the ERROR line that names the database.
+- Changed against fork 3: the port is published on `127.0.0.1` only. The stack carries the
+  seed accounts, and a published port is otherwise open to the whole local network. The
+  server needs 80 and 443 on every interface, which is for the deploy plan to set.
+- Dependabot: `docker` for the two Dockerfiles and `docker-compose` for the Postgres tag,
+  both without major versions. The documentation does not say whether the major rule
+  applies to image tags, and whether Temurin's tag format is understood: the first weekly
+  run shows it.
 
 ## Open for the deploy plan
 
